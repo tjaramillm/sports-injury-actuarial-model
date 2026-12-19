@@ -1,0 +1,12 @@
+pandas
+pyarrow
+requests
+beautifulsoup4
+lxml
+soccerdata
+statsbombpy
+lifelines
+xgboost
+scikit-learn
+matplotlib
+jupyterlab
