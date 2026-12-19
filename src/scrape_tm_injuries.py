@@ -3,6 +3,11 @@
 Uso (despues de descargar players.csv.gz con download_transfermarkt_datasets.py):
     python src/scrape_tm_injuries.py --competition GB1 --min-last-season 2022 --limit 30
 
+Salidas:
+- injuries_<comp>.csv          una fila por lesion
+- injuries_<comp>_players.csv  TODOS los jugadores consultados (con y sin lesiones):
+                               es la poblacion expuesta, necesaria para la frecuencia.
+
 Notas:
 - Transfermarkt no ofrece API y sus terminos restringen el scraping automatizado:
   usalo solo con fines personales/educativos, con pausas largas y sin redistribuir los datos.
@@ -36,16 +41,19 @@ def parse_injuries(html, pid):
     return df
 
 
-def main(competition, min_last_season, limit, pause):
+def main(competition, min_last_season, limit, pause, sample, seed):
     players = pd.read_csv(OUT / "players.csv.gz")
     sel = players[
         (players["current_club_domestic_competition_id"] == competition)
         & (players["last_season"] >= min_last_season)
     ]
+    # 'random' evita el sesgo de 'first': los player_id bajos son jugadores veteranos
+    if sample == "random":
+        sel = sel.sample(n=min(limit, len(sel)), random_state=seed)
     ids = sel["player_id"].head(limit).tolist()
     print(f"{len(sel)} jugadores candidatos; descargando {len(ids)}")
 
-    frames = []
+    frames, scraped = [], []
     for i, pid in enumerate(ids, 1):
         r = requests.get(URL.format(pid=pid), headers=HEADERS, timeout=30)
         if r.status_code != 200:
@@ -54,12 +62,15 @@ def main(competition, min_last_season, limit, pause):
                 print("Bloqueado/limitado: para y reintenta mas tarde con pausa mayor.")
                 break
             continue
+        scraped.append(pid)
         try:
             frames.append(parse_injuries(r.text, pid))
         except ValueError:
             pass  # jugador sin lesiones registradas
+        print(f"[{i}/{len(ids)}] {pid} ok", flush=True)
         time.sleep(pause)
 
+    pd.DataFrame({"player_id": scraped}).to_csv(OUT / f"injuries_{competition}_players.csv", index=False)
     if frames:
         out = pd.concat(frames, ignore_index=True)
         path = OUT / f"injuries_{competition}.csv"
@@ -74,5 +85,7 @@ if __name__ == "__main__":
     ap.add_argument("--min-last-season", type=int, default=2022)
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--pause", type=float, default=4.0)
+    ap.add_argument("--sample", choices=["random", "first"], default="random")
+    ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
-    main(a.competition, a.min_last_season, a.limit, a.pause)
+    main(a.competition, a.min_last_season, a.limit, a.pause, a.sample, a.seed)
